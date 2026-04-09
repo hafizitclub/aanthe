@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Article Adventure!</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #1a1a2e; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  #game-wrap {
+    width: 700px; height: 520px; position: relative; overflow: hidden;
+    background: linear-gradient(180deg, #87CEEB 0%, #87CEEB 60%, #5DBB5D 60%, #4a9e4a 100%);
+    font-family: 'Comic Sans MS', 'Chalkboard SE', cursive;
+    user-select: none; border-radius: 16px;
+  }
+  #question-board {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    background: #fff9e6; border: 3px solid #c8860a; border-radius: 16px;
+    padding: 8px 20px; font-size: 16px; font-weight: bold; color: #5a3a00;
+    text-align: center; white-space: nowrap; z-index: 20; box-shadow: 0 3px 0 #c8860a;
+    max-width: 72%;
+  }
+  #score-badge {
+    position: absolute; top: 14px; right: 12px; background: #fff;
+    border: 2.5px solid #3a3a8a; border-radius: 12px;
+    padding: 5px 14px; font-size: 15px; font-weight: bold; color: #3a3a8a; z-index: 20;
+  }
+  #progress-badge {
+    position: absolute; top: 14px; left: 12px; background: #fff;
+    border: 2.5px solid #4a9e4a; border-radius: 12px;
+    padding: 5px 12px; font-size: 14px; font-weight: bold; color: #2e7d2e; z-index: 20;
+  }
+  canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+  #result-overlay {
+    display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.55); align-items: center; justify-content: center;
+    flex-direction: column; z-index: 30;
+  }
+  #result-overlay.show { display: flex; }
+  #result-box {
+    background: #fffde8; border: 4px solid #c8860a; border-radius: 20px;
+    padding: 28px 40px; text-align: center; max-width: 320px;
+  }
+  #result-title { font-size: 26px; font-weight: bold; margin-bottom: 6px; }
+  #result-sub { font-size: 15px; color: #555; margin-bottom: 6px; }
+  #result-sub2 { font-size: 13px; color: #888; margin-bottom: 18px; }
+  #result-btn {
+    background: #4a9e4a; color: #fff; border: none; border-radius: 12px;
+    padding: 10px 28px; font-size: 16px; font-weight: bold; cursor: pointer;
+    font-family: inherit;
+  }
+  #result-btn:hover { background: #3a8a3a; }
+  #start-overlay {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.5); display: flex; align-items: center;
+    justify-content: center; flex-direction: column; z-index: 30;
+  }
+  #start-box {
+    background: #fffde8; border: 4px solid #c8860a; border-radius: 20px;
+    padding: 28px 40px; text-align: center;
+  }
+  #start-box h2 { font-size: 24px; color: #5a3a00; margin-bottom: 8px; }
+  #start-box p { font-size: 14px; color: #555; margin-bottom: 18px; line-height: 1.6; }
+  #start-btn {
+    background: #4a9e4a; color: #fff; border: none; border-radius: 12px;
+    padding: 10px 28px; font-size: 16px; font-weight: bold; cursor: pointer;
+    font-family: inherit;
+  }
+  #start-btn:hover { background: #3a8a3a; }
+  #hint {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    font-size: 13px; color: #fff; background: rgba(0,0,0,0.35); padding: 4px 14px;
+    border-radius: 20px; z-index: 20; pointer-events: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="game-wrap">
+  <div id="progress-badge">Q <span id="q-num">1</span>/20</div>
+  <div id="question-board">Loading...</div>
+  <div id="score-badge">⭐ <span id="score-val">0</span></div>
+  <canvas id="gc"></canvas>
+
+  <div id="start-overlay">
+    <div id="start-box">
+      <h2>Article Adventure!</h2>
+      <p>Jump onto the correct article:<br><strong>a</strong>, <strong>an</strong>, or <strong>the</strong><br><br>Wrong answer? Try again until you get it!<br><br>← → Move &nbsp;|&nbsp; SPACE Jump<br>On mobile: tap the platform!</p>
+      <button id="start-btn" onclick="startGame()">Play!</button>
+    </div>
+  </div>
+
+  <div id="result-overlay">
+    <div id="result-box">
+      <div id="result-title"></div>
+      <div id="result-sub"></div>
+      <div id="result-sub2"></div>
+      <button id="result-btn" onclick="playAgain()">Play Again!</button>
+    </div>
+  </div>
+
+  <div id="hint">← → Move &nbsp;|&nbsp; SPACE Jump &nbsp;|&nbsp; Tap platform on mobile</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gc');
+const ctx = canvas.getContext('2d');
+const qboard = document.getElementById('question-board');
+const scoreVal = document.getElementById('score-val');
+const qNum = document.getElementById('q-num');
+const resultOverlay = document.getElementById('result-overlay');
+const resultTitle = document.getElementById('result-title');
+const resultSub = document.getElementById('result-sub');
+const resultSub2 = document.getElementById('result-sub2');
+
+const allQuestions = [
+  { sentence: "___ apple fell from the tree.", answer: "an", sos: true },
+  { sentence: "___ sun is very bright today.", answer: "the", sos: true },
+  { sentence: "She has ___ umbrella.", answer: "an", sos: false },
+  { sentence: "He saw ___ elephant at the zoo.", answer: "an", sos: false },
+  { sentence: "___ dog barked loudly.", answer: "a", sos: true },
+  { sentence: "I want ___ banana.", answer: "a", sos: false },
+  { sentence: "Can I have ___ orange?", answer: "an", sos: false },
+  { sentence: "___ moon is bright tonight.", answer: "the", sos: true },
+  { sentence: "She found ___ egg in the nest.", answer: "an", sos: false },
+  { sentence: "He drove ___ car to school.", answer: "a", sos: false },
+  { sentence: "___ Amazon is a long river.", answer: "the", sos: true },
+  { sentence: "I saw ___ owl in the tree.", answer: "an", sos: false },
+  { sentence: "He ate ___ egg for breakfast.", answer: "an", sos: false },
+  { sentence: "It was ___ cold night.", answer: "a", sos: false },
+  { sentence: "___ sky is blue today.", answer: "the", sos: true },
+  { sentence: "She found ___ key on the floor.", answer: "a", sos: false },
+  { sentence: "I have ___ idea!", answer: "an", sos: false },
+  { sentence: "She bought ___ hat.", answer: "a", sos: false },
+  { sentence: "Can you open ___ window?", answer: "the", sos: false },
+  { sentence: "___ cat sat on the mat.", answer: "a", sos: true },
+  { sentence: "We visited ___ museum yesterday.", answer: "a", sos: false },
+  { sentence: "___ Eiffel Tower is very tall.", answer: "the", sos: true },
+  { sentence: "She picked ___ flower from the garden.", answer: "a", sos: false },
+  { sentence: "I need ___ eraser.", answer: "an", sos: false },
+  { sentence: "He kicked ___ ball.", answer: "a", sos: false },
+  { sentence: "___ ocean is very deep.", answer: "the", sos: true },
+  { sentence: "She saw ___ ant on the table.", answer: "an", sos: false },
+  { sentence: "He has ___ bicycle.", answer: "a", sos: false },
+  { sentence: "___ Earth goes around the sun.", answer: "the", sos: true },
+  { sentence: "I ate ___ ice cream.", answer: "an", sos: false },
+];
+
+let score = 0, currentQ = 0, gameActive = false;
+let shuffled = [];
+let attemptsThisQ = 0, totalAttempts = 0;
+
+const W = () => canvas.width;
+const H = () => canvas.height;
+
+let rabbit = { x: 0, y: 0, vx: 0, vy: 0, w: 44, h: 44, onGround: false, facing: 1 };
+let platforms = [];
+let keys = {};
+let feedbackMsg = '';
+let feedbackColor = '';
+let locked = false;
+
+const GROUND_Y = () => H() * 0.68;
+const GRAVITY = 0.6;
+const JUMP_V = -13;
+
+function resizeCanvas() {
+  const wrap = document.getElementById('game-wrap');
+  canvas.width = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+}
+
+function cap(str) { return str.charAt(0).toUpperCase() + str.slice(1); }
+
+function buildPlatforms() {
+  const q = shuffled[currentQ];
+  const ans = q.answer;
+  const sos = q.sos;
+  const labels = ['a', 'an', 'the'].map(l => sos ? cap(l) : l);
+  const correctLabel = sos ? cap(ans) : ans;
+  const shuffledLabels = labels.sort(() => Math.random() - 0.5);
+  const pw = Math.min(100, W() * 0.22);
+  const gap = (W() - pw * 3) / 4;
+  const py = GROUND_Y() - 80;
+  platforms = shuffledLabels.map((lbl, i) => ({
+    x: gap + i * (pw + gap),
+    y: py, w: pw, h: 18,
+    label: lbl,
+    correct: lbl === correctLabel,
+    bounce: 0, shake: 0, shakeDir: 1,
+  }));
+}
+
+function spawnRabbit() {
+  rabbit.x = W() / 2 - rabbit.w / 2;
+  rabbit.y = GROUND_Y() - rabbit.h;
+  rabbit.vx = 0; rabbit.vy = 0; rabbit.onGround = true;
+}
+
+function startGame() {
+  document.getElementById('start-overlay').style.display = 'none';
+  score = 0; currentQ = 0; attemptsThisQ = 0; totalAttempts = 0;
+  scoreVal.textContent = 0;
+  qNum.textContent = 1;
+  shuffled = [...allQuestions].sort(() => Math.random() - 0.5).slice(0, 20);
+  resizeCanvas();
+  loadQuestion();
+  gameActive = true;
+  locked = false;
+  loop();
+}
+
+function playAgain() {
+  resultOverlay.classList.remove('show');
+  startGame();
+}
+
+function loadQuestion() {
+  buildPlatforms();
+  spawnRabbit();
+  qboard.textContent = shuffled[currentQ].sentence;
+  qNum.textContent = currentQ + 1;
+  feedbackMsg = '';
+  locked = false;
+  attemptsThisQ = 0;
+}
+
+function advanceQuestion() {
+  currentQ++;
+  if (currentQ >= 20) endGame();
+  else loadQuestion();
+}
+
+function endGame() {
+  gameActive = false;
+  const pct = Math.round((score / 20) * 100);
+  const emoji = pct === 100 ? '🏆' : pct >= 80 ? '🌟' : pct >= 60 ? '😊' : '🐰';
+  resultTitle.textContent = emoji + ' Done!';
+  resultSub.textContent = `You scored ${score} out of 20!`;
+  resultSub2.textContent = `Total attempts: ${totalAttempts}`;
+  resultOverlay.classList.add('show');
+}
+
+function checkLanding() {
+  if (locked) return;
+  for (let p of platforms) {
+    const prevBottom = rabbit.y + rabbit.h - rabbit.vy;
+    const curBottom = rabbit.y + rabbit.h;
+    if (rabbit.x + rabbit.w > p.x + 6 && rabbit.x < p.x + p.w - 6 &&
+        curBottom >= p.y && prevBottom <= p.y + 18 && rabbit.vy >= 0) {
+      rabbit.vy = 0;
+      rabbit.y = p.y - rabbit.h;
+      rabbit.onGround = true;
+      triggerAnswer(p);
+      return;
+    }
+  }
+}
+
+function triggerAnswer(p) {
+  attemptsThisQ++;
+  totalAttempts++;
+  locked = true;
+  if (p.correct) {
+    score++;
+    scoreVal.textContent = score;
+    feedbackMsg = attemptsThisQ === 1 ? '✓ Correct!' : '✓ Got it!';
+    feedbackColor = '#2a7a2a';
+    p.bounce = 12;
+    setTimeout(() => { locked = false; advanceQuestion(); }, 900);
+  } else {
+    feedbackMsg = '✗ Wrong! Try again!';
+    feedbackColor = '#cc2222';
+    p.shake = 10;
+    rabbit.vy = JUMP_V * 0.65;
+    rabbit.onGround = false;
+    setTimeout(() => { feedbackMsg = ''; locked = false; }, 900);
+  }
+}
+
+function handlePlatformTap(px, py) {
+  if (locked) return;
+  for (let p of platforms) {
+    if (px >= p.x - 10 && px <= p.x + p.w + 10 && py >= p.y - 40 && py <= p.y + p.h + 30) {
+      const targetX = p.x + p.w / 2 - rabbit.w / 2;
+      rabbit.vx = (targetX - rabbit.x) / 18;
+      rabbit.vy = JUMP_V;
+      rabbit.onGround = false;
+      rabbit.facing = targetX > rabbit.x ? 1 : -1;
+      break;
+    }
+  }
+}
+
+canvas.addEventListener('click', (e) => {
+  if (!gameActive) return;
+  const rect = canvas.getBoundingClientRect();
+  handlePlatformTap(
+    (e.clientX - rect.left) * (canvas.width / rect.width),
+    (e.clientY - rect.top) * (canvas.height / rect.height)
+  );
+});
+
+canvas.addEventListener('touchstart', (e) => {
+  if (!gameActive) return;
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const t = e.touches[0];
+  handlePlatformTap(
+    (t.clientX - rect.left) * (canvas.width / rect.width),
+    (t.clientY - rect.top) * (canvas.height / rect.height)
+  );
+}, { passive: false });
+
+document.addEventListener('keydown', e => { keys[e.code] = true; });
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function update() {
+  if (!gameActive) return;
+  if (!locked) {
+    if (keys['ArrowLeft']) { rabbit.vx = -4; rabbit.facing = -1; }
+    else if (keys['ArrowRight']) { rabbit.vx = 4; rabbit.facing = 1; }
+    else { rabbit.vx *= 0.75; }
+    if ((keys['Space'] || keys['ArrowUp']) && rabbit.onGround) {
+      rabbit.vy = JUMP_V; rabbit.onGround = false;
+    }
+  }
+  rabbit.vy += GRAVITY;
+  rabbit.x += rabbit.vx;
+  rabbit.y += rabbit.vy;
+  rabbit.x = Math.max(0, Math.min(W() - rabbit.w, rabbit.x));
+  if (rabbit.y + rabbit.h >= GROUND_Y()) {
+    rabbit.y = GROUND_Y() - rabbit.h; rabbit.vy = 0; rabbit.onGround = true;
+  } else { rabbit.onGround = false; }
+  checkLanding();
+  for (const p of platforms) {
+    if (p.bounce > 0.3) p.bounce *= 0.65; else p.bounce = 0;
+    if (p.shake > 0.3) { p.shake *= 0.7; p.shakeDir *= -1; } else p.shake = 0;
+  }
+}
+
+function drawRabbit(x, y, facing) {
+  ctx.save();
+  ctx.translate(x + rabbit.w / 2, y + rabbit.h / 2);
+  if (facing < 0) ctx.scale(-1, 1);
+  const bobY = rabbit.onGround ? Math.sin(Date.now() / 180) * 1.5 : 0;
+  ctx.translate(0, bobY);
+  const earH = rabbit.vy < -2 ? 22 : 18;
+  ctx.fillStyle = '#f0d0d0';
+  ctx.beginPath(); ctx.ellipse(-7, -16 - earH/2, 4, earH/2, -0.15, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(7, -18 - earH/2, 4, earH/2, 0.15, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#e8a0a0';
+  ctx.beginPath(); ctx.ellipse(-7, -16 - earH/2, 2, earH/2-2, -0.15, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(7, -18 - earH/2, 2, earH/2-2, 0.15, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#f5f0ff';
+  ctx.beginPath(); ctx.ellipse(0, 0, 14, 12, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(2, -9, 11, 10, 0.1, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(6, -11, 2.2, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(7, -12, 0.8, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#ffaaaa';
+  ctx.beginPath(); ctx.arc(9, -9, 1.5, 0, Math.PI*2); ctx.fill();
+  const squat = rabbit.onGround ? 1 : 0.85;
+  ctx.fillStyle = '#f5f0ff';
+  ctx.beginPath(); ctx.ellipse(-7, 10, 6, 7*squat, 0.3, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(6, 10, 6, 7*squat, -0.2, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#e8e0f8';
+  ctx.beginPath(); ctx.arc(-11, 6, 5, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function drawPlatform(p) {
+  const by = p.bounce > 0 ? -p.bounce : 0;
+  const sx = p.shake > 0 ? p.shake * p.shakeDir : 0;
+  ctx.save();
+  ctx.translate(sx, by);
+  const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+  grad.addColorStop(0, '#7ab4e8');
+  grad.addColorStop(1, '#3a6ab0');
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, 9); ctx.fill();
+  ctx.strokeStyle = '#1a4a8a'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = `bold ${Math.min(22, p.w * 0.28)}px 'Comic Sans MS', cursive`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 3;
+  ctx.fillText(p.label, p.x + p.w / 2, p.y + p.h / 2);
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function drawGround() {
+  const gy = GROUND_Y();
+  ctx.fillStyle = '#5DBB5D'; ctx.fillRect(0, gy, W(), H() - gy);
+  ctx.fillStyle = '#7ddb7d';
+  for (let x = 0; x < W(); x += 22) {
+    ctx.beginPath(); ctx.arc(x + 11, gy, 11, Math.PI, 0); ctx.fill();
+  }
+}
+
+function drawClouds() {
+  const t = Date.now() / 12000;
+  const clouds = [{ bx: 0.1, y: 0.12, r: 30 }, { bx: 0.4, y: 0.07, r: 40 }, { bx: 0.7, y: 0.14, r: 25 }];
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  for (const c of clouds) {
+    const cx = ((c.bx + t * 0.05) % 1.2 - 0.1) * W();
+    const cy = c.y * H();
+    ctx.beginPath();
+    ctx.arc(cx, cy, c.r, 0, Math.PI*2);
+    ctx.arc(cx + c.r*0.9, cy+8, c.r*0.75, 0, Math.PI*2);
+    ctx.arc(cx - c.r*0.7, cy+10, c.r*0.65, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function drawProgressBar() {
+  const barW = W() * 0.6, barX = W() * 0.2, barY = H() - 28, barH = 12;
+  const filled = (currentQ / 20) * barW;
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.beginPath(); ctx.roundRect(barX, barY, barW, barH, 6); ctx.fill();
+  if (filled > 0) {
+    ctx.fillStyle = '#ffd700';
+    ctx.beginPath(); ctx.roundRect(barX, barY, filled, barH, 6); ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(barX, barY, barW, barH, 6); ctx.stroke();
+}
+
+function drawFeedback() {
+  if (!feedbackMsg) return;
+  ctx.font = 'bold 22px "Comic Sans MS", cursive';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = feedbackColor;
+  ctx.shadowColor = '#fff'; ctx.shadowBlur = 8;
+  ctx.fillText(feedbackMsg, W() / 2, GROUND_Y() - 110);
+  ctx.shadowBlur = 0;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W(), H());
+  drawClouds(); drawGround(); drawProgressBar();
+  for (const p of platforms) drawPlatform(p);
+  drawRabbit(rabbit.x, rabbit.y, rabbit.facing);
+  drawFeedback();
+}
+
+function loop() {
+  update(); draw();
+  requestAnimationFrame(loop);
+}
+
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+</script>
+</body>
+</html>
